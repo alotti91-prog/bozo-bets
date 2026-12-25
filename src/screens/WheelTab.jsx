@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
-import { wheelContext, isElimination } from '../lib/wheel.js';
+import { wheelContext, isElimination, wheelPickReplaced } from '../lib/wheel.js';
 import { dollars } from '../lib/odds.js';
+import { lockState } from '../lib/deadline.js';
 import { toast, listNames, fmtWhen, isMuted, setMuted } from '../lib/ui.js';
 import WheelCanvas from '../components/WheelCanvas.jsx';
 import { IconSound } from '../components/common.jsx';
@@ -21,6 +22,7 @@ export default function WheelTab({ data, me, here = [], isAdmin, reload, pname, 
   const cardRef = useRef(null);
   const [poolSel, setPoolSel] = useState(null); // { week, ids }: a hand-picked pool for one week
   const [confirmFor, setConfirmFor] = useState(null); // week id awaiting re-spin confirmation
+  const [confirmEarly, setConfirmEarly] = useState(null); // week id: spinning while picks are still open
   const [busy, setBusy] = useState(false);
   const [editNames, setEditNames] = useState(false); // admin: the name chips are showing
   const [muted, setMutedState] = useState(isMuted());
@@ -44,6 +46,9 @@ export default function WheelTab({ data, me, here = [], isAdmin, reload, pname, 
     wheelRef, pname, weekN, latestId: ctx.last?.spin.id, seenSpins, markWatched, reload,
   });
 
+  // Picks still open and someone hasn't picked: spinning now would shut them out, so ask first.
+  const early = ctx.mode === 'ready' && target === ctx.week && ctx.noShows.length > 0 && !lockState(target.lock_at)?.locked;
+  const swapped = ctx.week ? wheelPickReplaced(data, ctx.week) : null; // the commish put someone else on the hook
   const confirmRespin = confirmFor != null && confirmFor === ctx.last?.week.id;
   const setConfirmRespin = (on) => setConfirmFor(on ? ctx.last?.week.id ?? null : null);
 
@@ -70,18 +75,12 @@ export default function WheelTab({ data, me, here = [], isAdmin, reload, pname, 
     return () => clearTimeout(t);
   }, [autoplay]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function removeSpin(s) {
-    const { error } = await supabase.rpc('delete_spin', { p_spin: s.id });
-    if (error) { toast(friendly(error)); return; }
-    if (focus?.id === s.id) setFocus(null);
-    toast('Deleted. The spin that counts is still there.');
-    reload();
-  }
-
-  async function spin(weekId, ids) {
+  // opts: the database's two "are you sure" flags, p_respin and p_early. Sent only when needed.
+  async function spin(weekId, ids, opts = {}) {
     setBusy(true);
+    setConfirmEarly(null);
     setConfirmRespin(false);
-    const { data: row, error } = await supabase.rpc('spin_wheel', { p_week: weekId, p_pool: ids });
+    const { data: row, error } = await supabase.rpc('spin_wheel', { p_week: weekId, p_pool: ids, ...opts });
     setBusy(false);
     if (error) { toast(friendly(error)); return; }
     const s = Array.isArray(row) ? row[0] : row;
@@ -207,7 +206,7 @@ export default function WheelTab({ data, me, here = [], isAdmin, reload, pname, 
           <div className={`result${revealed === ctx.last.spin.id ? ' reveal' : ''}`} role="status">
             <span className="result-label">{resultLabel(ctx.last.spin)}</span>
             <strong className="result-name">{pname(ctx.last.spin.landed_id)}</strong>
-            <span className="result-sub">{isElimination(ctx.last.spin) && `${outOf(ctx.last.spin)} · `}Puts in {dollars(ctx.week.stake)} for Week {ctx.week.n}</span>
+            <span className="result-sub">{isElimination(ctx.last.spin) && `${outOf(ctx.last.spin)} · `}{swapped ? `${pname(ctx.week.payer_id)} puts in for Week ${ctx.week.n} instead (changed by hand)` : `Puts in ${dollars(ctx.week.stake)} for Week ${ctx.week.n}`}</span>
             {safeOrder(ctx.last.spin)}
             <div className="btns center">
               <button type="button" className="text-btn" onClick={() => play(ctx.last.spin, true)}>Watch it again</button>
@@ -220,7 +219,7 @@ export default function WheelTab({ data, me, here = [], isAdmin, reload, pname, 
           <div className="confirm-box">
             <p>Spin Week {ctx.last.week.n} again with the same names? The re-spin is logged for everyone to see.</p>
             <div className="btns">
-              <button type="button" className="btn small nose" disabled={busy} onClick={() => spin(ctx.last.week.id, ctx.last.spin.pool)}>Spin again</button>
+              <button type="button" className="btn small nose" disabled={busy} onClick={() => spin(ctx.last.week.id, ctx.last.spin.pool, { p_respin: true })}>Spin again</button>
               <button type="button" className="btn small" onClick={() => setConfirmRespin(false)}>Never mind</button>
             </div>
           </div>
@@ -248,14 +247,22 @@ export default function WheelTab({ data, me, here = [], isAdmin, reload, pname, 
         ) : <p className="pool-why">{whyIn} The commish spins it. Keep this open to watch live, or replay it after.</p>)}
       </section>
 
-      {idle && ctx.mode === 'ready' && isAdmin && (
-        <button type="button" className="btn nose big" disabled={!pool.length || busy} onClick={() => spin(target.id, pool)}>
+      {idle && ctx.mode === 'ready' && isAdmin && (early && confirmEarly === target.id ? (
+        <div className="confirm-box" role="alert">
+          <p>{listNames(sortIds(ctx.noShows).map(pname))} {ctx.noShows.length === 1 ? 'hasn’t' : 'haven’t'} picked, and picks are still open. Spinning now closes Week {target.n}.</p>
+          <div className="btns">
+            <button type="button" className="btn small nose" disabled={busy} onClick={() => spin(target.id, pool, { p_early: true })}>Spin anyway</button>
+            <button type="button" className="btn small" onClick={() => setConfirmEarly(null)}>Wait for them</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="btn nose big" disabled={!pool.length || busy} onClick={() => (early ? setConfirmEarly(target.id) : spin(target.id, pool))}>
           {busy ? 'Spinning…' : 'Spin the wheel'}
         </button>
-      )}
+      ))}
 
-      <WheelLog spins={logSpins} allSpins={data.spins} isAdmin={isAdmin} pname={pname} weekN={weekN} replaced={replaced}
-        busy={!!active} onReplay={replay} onDelete={removeSpin} />
+      <WheelLog spins={logSpins} allSpins={data.spins} pname={pname} weekN={weekN} replaced={replaced}
+        busy={!!active} onReplay={replay} />
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { dec, amerFmt, fmtOdds, parseOdds, weekInfo, money, signed } from './odds.js';
+import { dec, amerFmt, fmtOdds, parseOdds, parsePayout, weekInfo, money, signed } from './odds.js';
 import { standings, hitPct, bozoBelt } from './stats.js';
-import { indexAt, targetRotation, restRotation, wheelContext, unwatchedSpin, hideSpin, TAU, spinRounds, spinMs, isElimination, SPIN_MS } from './wheel.js';
+import { indexAt, targetRotation, restRotation, wheelContext, unwatchedSpin, hideSpin, TAU, spinRounds, spinMs, isElimination, SPIN_MS, wheelPickReplaced } from './wheel.js';
 import { nflWeek, nflWeekDate, seasonOf } from './nfl.js';
 import { countdown, lockState, toLocalInput, ago, updatedAgo, fmtTime, weeklyRule } from './deadline.js';
 import { initials } from './ui.js';
@@ -10,11 +10,39 @@ import { RELEASES, unseenReleases } from './releases.js';
 import { slipPaths } from './slip.js';
 import { swipeDirection, swipeTarget } from './swipe.js';
 import { espnUrl, espnUrls, daysIn, mergeEvents, weekDates, normalizeScoreboard, normalizeSummary, normalizeRoster, oddsBoard } from './espn.js';
-import { pickText, parseLine, oddsLine, liveStatus, aliveCount, betProblem, fmtLine, shortClock, legState, suggestedGrade, gradeHidden, boardOptions, pickFromBoard, isBoardPick, betFromPick, boardPrice, emptyPick, PROP_CATS, STAT_POS, propCatOf, propPlayers, STATS } from './bets.js';
+import { pickText, parseLine, oddsLine, liveStatus, aliveCount, betProblem, fmtLine, shortClock, legState, suggestedGrade, gradeHidden, boardOptions, pickFromBoard, isBoardPick, betFromPick, boardPrice, emptyPick, PROP_CATS, STAT_POS, propCatOf, propPlayers, STATS, kickedOff } from './bets.js';
 import espnHandler from '../../api/espn.js';
 import { runChecks } from '../../api/health.js';
 import { normalizeDepth, injuryTag, nameKey, depthOf, legInjury } from './depth.js';
 import depthHandler from '../../api/depth.js';
+
+describe('December review fixes', () => {
+  it('reads what the book paid', () => {
+    expect(parsePayout('$1,254.10')).toEqual({ value: 1254.1 });
+    expect(parsePayout(' ')).toEqual({ value: null });
+    expect(parsePayout('0')).toEqual({ value: 0 });
+    expect(parsePayout('12abc').error).toBeTruthy();
+    expect(parsePayout('-5').error).toBeTruthy();
+  });
+  it('knows when a picked leg’s game has started', () => {
+    const now = Date.parse('2026-12-25T18:00:00Z');
+    const at = (start) => ({ game: { start } });
+    expect(kickedOff(at('2026-12-25T17:59Z'), now)).toBe(true);
+    expect(kickedOff(at('2026-12-25T18:00Z'), now)).toBe(true);
+    expect(kickedOff(at('2026-12-25T18:01Z'), now)).toBe(false);
+    expect(kickedOff(null, now)).toBe(false); // typed
+    expect(kickedOff(at('soon'), now)).toBe(false);
+  });
+  it('says who the wheel picked when the commish put someone else on the hook', () => {
+    const weeks = [{ id: 'a', n: 11, payer_id: 'x' }, { id: 'b', n: 13, payer_id: 'p2' }]; // a gap in week numbers
+    const spins = [{ week_id: 'a', landed_id: 'p9' }, { week_id: 'a', landed_id: 'p1' }]; // the re-spin counts
+    expect(wheelPickReplaced({ weeks, spins }, weeks[1])).toBe('p1');
+    expect(wheelPickReplaced({ weeks, spins }, { ...weeks[1], payer_id: 'p1' })).toBe(null);
+    expect(wheelPickReplaced({ weeks, spins }, { ...weeks[1], payer_id: null })).toBe(null);
+    expect(wheelPickReplaced({ weeks, spins: spins.map((s) => ({ ...s, hidden: true })) }, weeks[1])).toBe(null); // no spoilers
+    expect(wheelPickReplaced({ weeks, spins }, weeks[0])).toBe(null); // nothing spun before it
+  });
+});
 
 describe('odds', () => {
   it('converts American odds to decimal', () => {

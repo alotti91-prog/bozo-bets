@@ -22,8 +22,8 @@ const ORDER = { pre: 0, in: 1, post: 2 };
  * DraftKings' price when the bet is on the board (tapped, or built by hand to match). onTypeInstead switches the form to free text
  * ("Type it instead", right under the sports so nobody scrolls past the games for it).
  */
-export default function BetPicker({ value: b, onChange, onTypeInstead }) {
-  const [games, setGames] = useState({ sport: null, list: [], err: '' });
+export default function BetPicker({ value: b, onChange, onTypeInstead, hideStarted = false }) {
+  const [loaded, setGames] = useState({ sport: null, list: [], err: '' });
   const [find, setFind] = useState('');
   const [custom, setCustom] = useState(false); // building the bet by hand instead of from the board
   const [roster, setRoster] = useState({ key: '', list: [], err: '' });
@@ -56,6 +56,8 @@ export default function BetPicker({ value: b, onChange, onTypeInstead }) {
   }, [rosterKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const propLines = lines.key === rosterKey ? lines.map : null;
 
+  // Members can't pick a game that's started, so they don't see those.
+  const games = hideStarted ? { ...loaded, list: loaded.list.filter((g) => g.state === 'pre') } : loaded;
   const loading = games.sport !== b.sport;
   // The picked game's board, if it has one and hasn't started.
   const listGame = b.game ? games.list.find((g) => g.id === b.game.id) : null;
@@ -132,7 +134,7 @@ export default function BetPicker({ value: b, onChange, onTypeInstead }) {
             <p className="hint err">{games.err} <button type="button" className="link" onClick={onTypeInstead}>Type it instead</button></p>
           )}
           {!loading && !games.err && !games.list.length && (
-            <p className="hint">No {SPORTS[b.sport].label} games this week. <button type="button" className="link" onClick={onTypeInstead}>Type it instead</button></p>
+            <p className="hint">{loaded.list.length ? `Every ${SPORTS[b.sport].label} game this week has started.` : `No ${SPORTS[b.sport].label} games this week.`} <button type="button" className="link" onClick={onTypeInstead}>Type it instead</button></p>
           )}
           {games.list.length > 8 && (
             <input aria-label="Find a team" placeholder="Find a team" value={find} onChange={(e) => setFind(e.target.value)} autoComplete="off" />

@@ -26,9 +26,10 @@ export default function useAutoGrade(legs, statusOf, on, reload) {
     const todo = auto.grade.filter((g) => !tried.current.has(g.leg.id));
     if (!todo.length) return;
     todo.forEach((g) => tried.current.add(g.leg.id));
-    Promise.all(todo.map(({ leg, result, margin }) => supabase.from('legs').update('margin' in leg ? { result, margin } : { result }).eq('id', leg.id)))
+    Promise.all(todo.map(({ leg, result, margin }) => supabase.from('legs').update('margin' in leg ? { result, margin } : { result })
+      .eq('id', leg.id).is('result', null).select('id'))) // only if it's still ungraded: another admin may have beaten us to it
       .then((res) => {
-        const ok = res.filter((r) => !r.error).length;
+        const ok = res.reduce((n, r) => n + (r.data?.length || 0), 0);
         if (ok) toast(`Graded ${ok} finished leg${ok === 1 ? '' : 's'} from the final score.`);
         reload();
       });

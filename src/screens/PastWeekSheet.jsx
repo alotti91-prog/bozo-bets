@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
-import { parseOdds, weekInfo, amerFmt } from '../lib/odds.js';
+import { parseOdds, parsePayout, weekInfo, amerFmt } from '../lib/odds.js';
 import { nflWeekDate, seasonOf } from '../lib/nfl.js';
 import { toast } from '../lib/ui.js';
 import { Sheet } from '../components/common.jsx';
@@ -26,9 +26,10 @@ export default function PastWeekSheet({ data, week, onClose, reload }) {
   const [rows, setRows] = useState(() => players.map((p) => {
     const l = existing.find((x) => x.player_id === p.id);
     return l
-      ? { player_id: p.id, name: p.name, pick: l.pick, sign: l.odds > 0 ? '+' : '-', odds: String(Math.abs(l.odds)), result: l.result || '' }
+      ? { player_id: p.id, name: p.name, pick: l.pick, sign: l.odds > 0 ? '+' : '-', odds: String(Math.abs(l.odds)), result: l.result || '', sport: l.sport }
       : { player_id: p.id, name: p.name, pick: '', sign: '-', odds: '', result: '' };
   }));
+  const [paid, setPaid] = useState(week?.actual_payout == null ? '' : Number(week.actual_payout).toFixed(2));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -46,7 +47,7 @@ export default function PastWeekSheet({ data, week, onClose, reload }) {
   // Live summary of what's been entered.
   const filled = rows.filter((r) => r.pick.trim());
   const preview = filled.map((r) => ({ odds: parseOdds(r.odds, r.sign).odds || -110, result: r.result || null }));
-  const info = weekInfo({ stake: data.league.stake, actual_payout: null }, preview);
+  const info = weekInfo({ stake: week ? week.stake : data.league.stake, actual_payout: null }, preview);
 
   async function save() {
     const legs = [];
@@ -57,12 +58,14 @@ export default function PastWeekSheet({ data, week, onClose, reload }) {
       const o = parseOdds(r.odds, r.sign);
       if (o.error) { setErr(`${r.name}: ${o.error}`); return; }
       if (!r.result) { setErr(`Mark ${r.name}’s pick W, L or P.`); return; }
-      legs.push({ player_id: r.player_id, pick: r.pick.trim().slice(0, 80), odds: o.odds, sport: 'NFL', result: r.result });
+      legs.push({ player_id: r.player_id, pick: r.pick.trim().slice(0, 80), odds: o.odds, sport: r.sport || 'NFL', result: r.result });
     }
     if (!legs.length) { setErr('Add at least one pick.'); return; }
+    const payout = parsePayout(paid);
+    if (info.status === 'hit' && payout.error) { setErr(payout.error); return; }
     setBusy(true);
     const season = seasonOf(cur.start_date);
-    const { error } = await supabase.rpc('save_past_week', {
+    const { data: savedId, error } = await supabase.rpc('save_past_week', {
       p_league: data.league.id,
       p_week: week ? week.id : null,
       p_n: week ? null : n,
@@ -70,8 +73,13 @@ export default function PastWeekSheet({ data, week, onClose, reload }) {
       p_payer: payer || null,
       p_legs: legs,
     });
+    if (error) { setBusy(false); setErr(friendly(error)); return; }
+    // A week that hit can carry what the book really paid (Standings' money uses it).
+    if (info.status === 'hit' && payout.value !== (week?.actual_payout == null ? null : Number(week.actual_payout))) {
+      const res = await supabase.from('weeks').update({ actual_payout: payout.value }).eq('id', week ? week.id : savedId);
+      if (res.error) { toast(`The picks saved, but not the payout. ${friendly(res.error)} Open Edit Week to try again.`); reload(); onClose(); return; }
+    }
     setBusy(false);
-    if (error) { setErr(friendly(error)); return; }
     toast(week ? `Week ${week.n} updated.` : `Week ${n} added.`);
     reload();
     onClose();
@@ -151,6 +159,14 @@ export default function PastWeekSheet({ data, week, onClose, reload }) {
           {filled.length} pick{filled.length === 1 ? '' : 's'}
           {filled.length > 0 && <> · {amerFmt(info.d)} · {{ hit: 'Hit', busted: 'Busted', live: 'Some still need W/L/P', empty: '' }[info.status]}</>}
         </p>
+        {info.status === 'hit' && (
+          <div className="field">
+            <label htmlFor="pw-paid">What the book paid</label>
+            <input id="pw-paid" inputMode="decimal" autoComplete="off" placeholder={info.projected.toFixed(2)} value={paid}
+              onChange={(e) => { setPaid(e.target.value); setErr(''); }} />
+            <p className="hint">Leave blank to use the calculated payout.</p>
+          </div>
+        )}
         {err && <p className="hint err" role="alert">{err}</p>}
         <div className="sheet-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>

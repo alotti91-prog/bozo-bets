@@ -4,6 +4,7 @@ import { fmtDate, listNames, toast } from '../lib/ui.js';
 import { IconChev, IconChevR, IconPlus, Belt, BozoTag } from '../components/common.jsx';
 import BozoFace from '../components/BozoFace.jsx';
 import { weekRecap } from '../lib/recap.js';
+import { wheelPickReplaced } from '../lib/wheel.js';
 import Reactions from '../components/Reactions.jsx';
 import Comments from '../components/Comments.jsx';
 import PastWeekSheet from './PastWeekSheet.jsx';
@@ -59,6 +60,7 @@ export default function HistoryTab({ data, pname, isAdmin, reload, beltId, bozoI
             : info.status === 'busted' ? `Sunk by ${listNames(losers)}`
             : `${legs.length} leg${legs.length === 1 ? '' : 's'} · ${amerFmt(info.d)}`;
           const isOpen = !!open[w.id];
+          const swapped = isOpen ? wheelPickReplaced(data, w) : null;
           const recap = isOpen ? weekRecap(data, w.id) : null; // null while the spin is unwatched
           return (
             <li key={w.id}>
@@ -88,7 +90,7 @@ export default function HistoryTab({ data, pname, isAdmin, reload, beltId, bozoI
                   )}
                   {(w.payer_id || legs.length > 0) && (
                     <p className="hist-meta">
-                      {w.payer_id ? `Put in by ${pname(w.payer_id)}${w.placed_at ? ' · placed ✓' : ''}` : ''}
+                      {w.payer_id ? `Put in by ${pname(w.payer_id)}${swapped ? ` (changed by hand, the wheel picked ${pname(swapped)})` : ''}${w.placed_at ? ' · placed ✓' : ''}` : ''}
                       {w.payer_id && legs.length ? ' · ' : ''}{legs.length ? `${amerFmt(info.d)} total` : ''}
                     </p>
                   )}

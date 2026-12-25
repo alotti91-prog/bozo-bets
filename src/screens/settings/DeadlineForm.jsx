@@ -52,7 +52,7 @@ export default function DeadlineForm({ data, reload }) {
         </div>
         <p className="hint">{dow === '' ? 'Sunday 12:55 PM works well: picks close just before the early games.' : `Your time zone (${myTz.replace(/_/g, ' ')}). Applies to this week and every new week.`}</p>
       </form>
-      {cur && (on || cur.lock_at) && (
+      {cur && (
         <form className="stack" onSubmit={saveOne} noValidate>
           <label htmlFor="one-lock" className="label-sm">Just Week {cur.n}</label>
           <p className="sub" style={{ marginTop: 0 }}>{lock ? (lock.locked ? `Locked ${lock.label}.` : `Locks ${lock.label}, ${lock.countdown} from now.`) : 'No deadline this week.'} Change it for a holiday or a weird schedule.</p>

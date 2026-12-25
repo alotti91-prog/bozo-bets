@@ -245,6 +245,12 @@ export function gradeHidden(leg, s, now = Date.now()) {
   return !!leg.bet.game.start && new Date(leg.bet.game.start).getTime() > now;
 }
 
+/** True once a picked leg's game has kicked off (members can't change it then). Typed legs: never. */
+export function kickedOff(bet, now = Date.now()) {
+  const t = Date.parse(bet?.game?.start || '');
+  return Number.isFinite(t) && t <= now;
+}
+
 /**
  * Ungraded legs whose games are final, with the grade the score points to and
  * how far each finished from its line: [{ leg, result, margin }]. For the
