@@ -73,6 +73,18 @@ export function hideSpin(data, spin) {
 }
 
 /**
+ * Who the wheel picked to pay for a week, if the commish has since put someone
+ * else on the hook; null when they match, nobody's set, that week had no spin
+ * before it, or you haven't watched the spin (no spoilers).
+ */
+export function wheelPickReplaced({ weeks, spins }, week) {
+  if (!week?.payer_id || week.payer_hidden) return null;
+  const prev = weeks.filter((w) => w.n < week.n).sort((a, b) => b.n - a.n)[0];
+  const last = prev && spins.filter((s) => s.week_id === prev.id).pop();
+  return last && !last.hidden && last.landed_id !== week.payer_id ? last.landed_id : null;
+}
+
+/**
  * Spin timing in ms. Knock-out rounds spin quicker; the last round (two names
  * left) and old-style spins get the full spin. pause = time on "X is safe".
  */

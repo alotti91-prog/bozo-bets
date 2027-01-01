@@ -1,17 +1,16 @@
 import { useState } from 'react';
 import { supabase } from '../../lib/supabase.js';
 import { toast } from '../../lib/ui.js';
+import { parsePayout } from '../../lib/odds.js';
 
 // Admins only, after a hit: the payout the book actually paid, if it differs from the math.
 export default function PayoutForm({ week, projected, act }) {
   const [v, setV] = useState(week.actual_payout == null ? '' : Number(week.actual_payout).toFixed(2));
   async function save(e) {
     e.preventDefault();
-    const s = v.replace(/[$,\s]/g, '');
-    if (s === '') { act(supabase.from('weeks').update({ actual_payout: null }).eq('id', week.id), 'Using the calculated payout.'); return; }
-    const n = parseFloat(s);
-    if (!(n >= 0)) { toast('Enter the payout as a dollar amount, like 254.10.'); return; }
-    act(supabase.from('weeks').update({ actual_payout: Math.round(n * 100) / 100 }).eq('id', week.id), 'Payout saved.');
+    const { value, error } = parsePayout(v);
+    if (error) { toast(error); return; }
+    act(supabase.from('weeks').update({ actual_payout: value }).eq('id', week.id), value == null ? 'Using the calculated payout.' : 'Payout saved.');
   }
   return (
     <form className="card stack" onSubmit={save}>

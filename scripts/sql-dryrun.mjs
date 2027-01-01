@@ -146,21 +146,19 @@ await as(B, `insert into public.legs (week_id, league_id, player_id, pick, odds)
 ok('last week is closed to members; this week is open');
 
 // Re-spin of last week is logged and updates the payer
-const spin2 = (await as(A, `select * from public.spin_wheel($1, $2::uuid[])`, [week1, pool])).rows[0];
+await fails(A, `select public.spin_wheel($1, $2::uuid[])`, [week1, pool], /already spun/); // a second tap isn't a re-spin
+const spin2 = (await as(A, `select * from public.spin_wheel($1, $2::uuid[], true)`, [week1, pool])).rows[0];
 const spins = (await as(B, `select count(*)::int as c from public.spins where week_id = $1`, [week1])).rows[0].c;
 assert.equal(spins, 2);
 assert.equal((await as(A, `select payer_id from public.weeks where id = $1`, [w2.id])).rows[0].payer_id, spin2.landed_id);
 ok('re-spins are logged and update the payer');
 
-// Deleting a replaced spin: commish only, and never the one that counts.
-const [oldSpin, newSpin] = (await as(A, `select id from public.spins where week_id = $1 order by created_at`, [week1])).rows;
-await fails(B, `select public.delete_spin($1)`, [oldSpin.id], /commish/);
-await fails(A, `select public.delete_spin($1)`, [newSpin.id], /spin that counts/);
-await as(A, `select public.delete_spin($1)`, [oldSpin.id]);
-await as(A, `delete from public.spins where id = $1`, [newSpin.id]); // no direct deletes: matches 0 rows
-assert.deepEqual((await as(B, `select id from public.spins where week_id = $1`, [week1])).rows.map((r) => r.id), [newSpin.id]);
-assert.equal((await as(A, `select payer_id from public.weeks where id = $1`, [w2.id])).rows[0].payer_id, spin2.landed_id);
-ok('commish can delete a replaced spin; the one that counts stays, and so does the payer');
+// A replaced spin stays on record: nobody, the commish included, can delete one.
+const newSpin = (await as(A, `select id from public.spins where week_id = $1 order by created_at desc limit 1`, [week1])).rows[0];
+await fails(A, `select public.delete_spin($1)`, [newSpin.id], /does not exist/);
+await as(A, `delete from public.spins where week_id = $1`, [week1]); // no direct deletes: matches 0 rows
+assert.equal((await as(B, `select count(*)::int c from public.spins where week_id = $1`, [week1])).rows[0].c, 2);
+ok('nobody can delete a spin, so a re-spin always shows');
 
 // Watched spins: you record and see only your own.
 await as(B, `insert into public.spin_views (spin_id, user_id) values ($1, $2)`, [newSpin.id, A]); // tries to record for A
@@ -176,7 +174,7 @@ const pool3 = [players.Lotti, players.Sully, players.Mikey];
 const counts = { [players.Lotti]: 0, [players.Sully]: 0, [players.Mikey]: 0 };
 const firstOut = { [players.Lotti]: 0, [players.Sully]: 0, [players.Mikey]: 0 };
 for (let i = 0; i < 600; i++) {
-  const r = (await as(A, `select landed_id, eliminated from public.spin_wheel($1, $2::uuid[])`, [week1, pool3])).rows[0];
+  const r = (await as(A, `select landed_id, eliminated from public.spin_wheel($1, $2::uuid[], true)`, [week1, pool3])).rows[0];
   elimOk(r, pool3);
   counts[r.landed_id]++;
   firstOut[r.eliminated[0]]++;
@@ -184,7 +182,7 @@ for (let i = 0; i < 600; i++) {
 [...Object.values(counts), ...Object.values(firstOut)].forEach((c) => assert.ok(c > 140 && c < 260, 'uneven wheel: ' + JSON.stringify({ counts, firstOut })));
 ok('wheel is even (600 test spins, bozo: ' + Object.values(counts).join(' / ') + ')');
 // One name in the wheel: nothing to knock out, that name is the bozo.
-const solo = (await as(A, `select * from public.spin_wheel($1, $2::uuid[])`, [week1, [players.Sully]])).rows[0];
+const solo = (await as(A, `select * from public.spin_wheel($1, $2::uuid[], true)`, [week1, [players.Sully]])).rows[0];
 assert.equal(solo.landed_id, players.Sully);
 assert.deepEqual(solo.eliminated, []);
 ok('a wheel with one name: that name is the bozo, nobody knocked out');
@@ -260,11 +258,13 @@ ok('commish renumbers the current week; it must stay after past weeks');
 // Wheel with a gap: spin Week 8, then re-spin it. Re-spin must not invent the week in between.
 const cur8 = (await as(A, `select id from public.weeks where league_id = $1 and n = 8`, [lid2])).rows[0].id;
 await as(A, `insert into public.legs (week_id, league_id, player_id, pick, odds, result) values ($1,$2,$3,'a',-110,'L')`, [cur8, lid2, p2.Lotti]);
-await as(A, `select public.spin_wheel($1, $2::uuid[])`, [cur8, [p2.Lotti]]);
-await as(A, `select public.spin_wheel($1, $2::uuid[])`, [cur8, [p2.Lotti]]);
+await fails(A, `select public.spin_wheel($1, $2::uuid[])`, [cur8, [p2.Lotti]], /Picks are still open.*Mikey/); // needs an explicit yes
+assert.equal((await as(A, `select count(*)::int c from public.spins where week_id = $1`, [cur8])).rows[0].c, 0);
+await as(A, `select public.spin_wheel($1, $2::uuid[], false, true)`, [cur8, [p2.Lotti]]);
+await as(A, `select public.spin_wheel($1, $2::uuid[], true)`, [cur8, [p2.Lotti]]);
 assert.deepEqual((await as(A, `select n from public.weeks where league_id = $1 order by n`, [lid2])).rows.map((r) => r.n), [3, 8, 9]);
 await fails(A, `select public.spin_wheel($1, $2::uuid[])`, [w3, [p2.Lotti]], /this week or last week/);
-ok('wheel works across week-number gaps');
+ok('wheel works across week-number gaps; spinning while picks are open needs an explicit yes');
 
 // Spinning last week when it was never spun: sets this week's payer, opens nothing new.
 const lid5 = (await as(A, `select public.create_league('Spin Last', 10, array['Lotti','Sully','Mikey'], 'Lotti', 7) as id`)).rows[0].id;
@@ -290,7 +290,7 @@ assert.deepEqual(await weeksOf(lid5), [6]);
 assert.equal((await as(A, `select count(*)::int c from public.spins where league_id = $1`, [lid5])).rows[0].c, 0);
 assert.equal((await as(A, `select count(*)::int c from public.legs where week_id = $1`, [w7x])).rows[0].c, 0);
 assert.deepEqual((await as(A, `select result from public.legs where week_id = $1 order by pick`, [w6x])).rows.map((r) => r.result), ['L', 'W']);
-await as(A, `select public.spin_wheel($1, $2::uuid[])`, [w6x, [p5.Lotti]]);
+await as(A, `select public.spin_wheel($1, $2::uuid[], false, true)`, [w6x, [p5.Lotti]]);
 assert.deepEqual(await weeksOf(lid5), [6, 7]);
 await as(A, `select public.reset_to_week($1, true)`, [w6x]);
 assert.deepEqual((await as(A, `select result, margin from public.legs where week_id = $1`, [w6x])).rows, [{ result: null, margin: null }, { result: null, margin: null }]);
@@ -424,8 +424,29 @@ await as(A, `select public.set_week_lock($1, null)`, [w7]);
 await as(B, `update public.legs set pick = 'Lions -3' where player_id = $1`, [p4.Sully]);
 ok('commish can turn off one week’s deadline');
 
+// A picked leg locks when its own game starts, even with no deadline.
+const gameBet = (when) => JSON.stringify({ v: 1, sport: 'nfl', type: 'ml', side: 'home', line: null, game: { id: '1', start: when } });
+const past = new Date(Date.now() - 60e3).toISOString();
+const soon = new Date(Date.now() + 3600e3).toISOString();
+await fails(B, `update public.legs set bet = $2::jsonb where player_id = $1`, [p4.Sully, gameBet(past)], /already started/); // can't pick a started game
+await as(B, `update public.legs set bet = $2::jsonb where player_id = $1`, [p4.Sully, gameBet(soon)]);
+await as(B, `update public.legs set pick = 'Lions -4' where player_id = $1`, [p4.Sully]); // before kickoff: fine
+await as(A, `update public.legs set bet = $2::jsonb where player_id = $1`, [p4.Sully, gameBet(past)]); // the commish can
+await fails(B, `update public.legs set pick = 'Changed late' where player_id = $1`, [p4.Sully], /already started/);
+await fails(B, `update public.legs set bet = null, pick = 'Typed instead' where player_id = $1`, [p4.Sully], /already started/);
+await as(B, `delete from public.legs where player_id = $1`, [p4.Sully]); // blocked by the rules: 0 rows
+assert.equal((await as(A, `select pick from public.legs where player_id = $1`, [p4.Sully])).rows[0].pick, 'Lions -4');
+ok('a picked leg locks for members at its own kickoff, deadline or not; the commish can still fix it');
+await as(A, `update public.legs set bet = '{"game":{"start":"not a time"}}'::jsonb where player_id = $1`, [p4.Sully]);
+await as(B, `update public.legs set pick = 'Lions -3' where player_id = $1`, [p4.Sully]);
+await as(B, `delete from public.legs where player_id = $1`, [p4.Sully]);
+assert.equal((await as(A, `select count(*)::int c from public.legs where player_id = $1`, [p4.Sully])).rows[0].c, 0);
+await as(B, `insert into public.legs (week_id, league_id, player_id, pick, odds) values ($1,$2,$3,'Lions -3',-110)`, [w7, lid4, p4.Sully]);
+ok('typed legs, and a kickoff the app can’t read, aren’t locked by a game');
+
 // Next week opened by a spin picks up the rule automatically, in the future.
 await as(A, `update public.legs set result = 'L' where week_id = $1`, [w7]);
+await as(A, `select public.set_week_lock($1, now() - interval '1 minute')`, [w7]); // deadline passed: no-shows don't hold up the spin
 await as(A, `select public.spin_wheel($1, $2::uuid[])`, [w7, [p4.Sully]]);
 const w8 = (await as(A, `select lock_at, lock_at > now() future, extract(dow from lock_at at time zone 'America/New_York')::int dow from public.weeks where league_id = $1 and n = 8`, [lid4])).rows[0];
 assert.ok(w8.lock_at && w8.future); assert.equal(w8.dow, 0);

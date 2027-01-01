@@ -3,7 +3,7 @@ import { supabase, friendly } from '../../lib/supabase.js';
 import { parseOdds } from '../../lib/odds.js';
 import { toast, store } from '../../lib/ui.js';
 import { SPORTS as LIVE_SPORTS } from '../../lib/espn.js';
-import { pickText, betProblem, emptyPick, pickFromBet, betFromPick } from '../../lib/bets.js';
+import { pickText, betProblem, emptyPick, pickFromBet, betFromPick, kickedOff } from '../../lib/bets.js';
 import BetPicker from '../../components/BetPicker.jsx';
 
 const SPORTS = ['NFL', 'NCAAF', 'NBA', 'NHL', 'MLB', 'Soccer', 'Other'];
@@ -59,6 +59,7 @@ export default function LegForm({ week, editing, options, me, isAdmin, locked, p
       const bet = betFromPick(b);
       const problem = betProblem(bet);
       if (problem) { setHint({ text: problem, err: true }); return; }
+      if (!isAdmin && kickedOff(bet)) { setHint({ text: 'That game already started. Pick one that hasn’t.', err: true }); return; }
       row = { pick: pickText(bet), sport: LIVE_SPORTS[b.sport].label, bet };
     } else {
       if (!pick.trim()) { setHint({ text: 'Type the pick, like “Bills -3.5”.', err: true }); return; }
@@ -106,7 +107,7 @@ export default function LegForm({ week, editing, options, me, isAdmin, locked, p
         </div>
       )}
       {mode === 'pick' ? (
-        <BetPicker value={b} onTypeInstead={toType}
+        <BetPicker value={b} onTypeInstead={toType} hideStarted={!isAdmin}
           onChange={(nb, price) => {
             // A price from DraftKings' board fills the odds too. If the bet then moves
             // off the board (another line, another game), that price no longer applies.

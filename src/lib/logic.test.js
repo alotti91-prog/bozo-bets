@@ -1,20 +1,54 @@
 import { describe, it, expect } from 'vitest';
-import { dec, amerFmt, fmtOdds, parseOdds, weekInfo, money, signed } from './odds.js';
+import { dec, amerFmt, fmtOdds, parseOdds, parsePayout, weekInfo, money, signed } from './odds.js';
 import { standings, hitPct, bozoBelt } from './stats.js';
-import { indexAt, targetRotation, restRotation, wheelContext, unwatchedSpin, hideSpin, TAU, spinRounds, spinMs, isElimination, SPIN_MS } from './wheel.js';
+import { indexAt, targetRotation, restRotation, wheelContext, unwatchedSpin, hideSpin, TAU, spinRounds, spinMs, isElimination, SPIN_MS, wheelPickReplaced } from './wheel.js';
 import { nflWeek, nflWeekDate, seasonOf } from './nfl.js';
 import { countdown, lockState, toLocalInput, ago, updatedAgo, fmtTime, weeklyRule } from './deadline.js';
 import { initials } from './ui.js';
 import { isPrivateAddress } from './site.js';
 import { RELEASES, unseenReleases } from './releases.js';
+import { queryOf } from './query.js';
 import { slipPaths } from './slip.js';
 import { swipeDirection, swipeTarget } from './swipe.js';
 import { espnUrl, espnUrls, daysIn, mergeEvents, weekDates, normalizeScoreboard, normalizeSummary, normalizeRoster, oddsBoard } from './espn.js';
-import { pickText, parseLine, oddsLine, liveStatus, aliveCount, betProblem, fmtLine, shortClock, legState, suggestedGrade, gradeHidden, boardOptions, pickFromBoard, isBoardPick, betFromPick, boardPrice, emptyPick, PROP_CATS, STAT_POS, propCatOf, propPlayers, STATS } from './bets.js';
+import { pickText, parseLine, oddsLine, liveStatus, aliveCount, betProblem, fmtLine, shortClock, legState, suggestedGrade, gradeHidden, boardOptions, pickFromBoard, isBoardPick, betFromPick, boardPrice, emptyPick, PROP_CATS, STAT_POS, propCatOf, propPlayers, STATS, kickedOff } from './bets.js';
 import espnHandler from '../../api/espn.js';
 import { runChecks } from '../../api/health.js';
 import { normalizeDepth, injuryTag, nameKey, depthOf, legInjury } from './depth.js';
 import depthHandler from '../../api/depth.js';
+
+describe('December review fixes', () => {
+  it('reads a server function’s query string', () => {
+    expect(queryOf({ url: '/api/props?home=CHI&away=NE&start=2026-10-26T00%3A00Z' })).toEqual({ home: 'CHI', away: 'NE', start: '2026-10-26T00:00Z' });
+    expect(queryOf({ url: '/api/espn' })).toEqual({});
+    expect(queryOf({})).toEqual({});
+  });
+  it('reads what the book paid', () => {
+    expect(parsePayout('$1,254.10')).toEqual({ value: 1254.1 });
+    expect(parsePayout(' ')).toEqual({ value: null });
+    expect(parsePayout('0')).toEqual({ value: 0 });
+    expect(parsePayout('12abc').error).toBeTruthy();
+    expect(parsePayout('-5').error).toBeTruthy();
+  });
+  it('knows when a picked leg’s game has started', () => {
+    const now = Date.parse('2026-12-25T18:00:00Z');
+    const at = (start) => ({ game: { start } });
+    expect(kickedOff(at('2026-12-25T17:59Z'), now)).toBe(true);
+    expect(kickedOff(at('2026-12-25T18:00Z'), now)).toBe(true);
+    expect(kickedOff(at('2026-12-25T18:01Z'), now)).toBe(false);
+    expect(kickedOff(null, now)).toBe(false); // typed
+    expect(kickedOff(at('soon'), now)).toBe(false);
+  });
+  it('says who the wheel picked when the commish put someone else on the hook', () => {
+    const weeks = [{ id: 'a', n: 11, payer_id: 'x' }, { id: 'b', n: 13, payer_id: 'p2' }]; // a gap in week numbers
+    const spins = [{ week_id: 'a', landed_id: 'p9' }, { week_id: 'a', landed_id: 'p1' }]; // the re-spin counts
+    expect(wheelPickReplaced({ weeks, spins }, weeks[1])).toBe('p1');
+    expect(wheelPickReplaced({ weeks, spins }, { ...weeks[1], payer_id: 'p1' })).toBe(null);
+    expect(wheelPickReplaced({ weeks, spins }, { ...weeks[1], payer_id: null })).toBe(null);
+    expect(wheelPickReplaced({ weeks, spins: spins.map((s) => ({ ...s, hidden: true })) }, weeks[1])).toBe(null); // no spoilers
+    expect(wheelPickReplaced({ weeks, spins }, weeks[0])).toBe(null); // nothing spun before it
+  });
+});
 
 describe('odds', () => {
   it('converts American odds to decimal', () => {
@@ -270,23 +304,23 @@ describe('ESPN feed', () => {
   });
   it('the server piece refuses odd requests and caches live games briefly', async () => {
     const res = () => { const r = { headers: {}, code: 0, body: null }; r.setHeader = (k, v) => { r.headers[k] = v; }; r.status = (c) => { r.code = c; return r; }; r.json = (b) => { r.body = b; return r; }; return r; };
-    const bad = res(); await espnHandler({ query: { kind: 'summary', sport: 'nfl', event: 'x' } }, bad);
+    const bad = res(); await espnHandler({ url: `/api/espn?${new URLSearchParams({ kind: 'summary', sport: 'nfl', event: 'x' })}` }, bad);
     expect(bad.code).toBe(400);
     const realFetch = globalThis.fetch;
     globalThis.fetch = async () => ({ ok: true, json: async () => SB });
     try {
-      const ok = res(); await espnHandler({ query: { kind: 'scoreboard', sport: 'nfl', dates: '20261020-20261026' } }, ok);
+      const ok = res(); await espnHandler({ url: `/api/espn?${new URLSearchParams({ kind: 'scoreboard', sport: 'nfl', dates: '20261020-20261026' })}` }, ok);
       expect(ok.code).toBe(200);
       expect(ok.body.games[0].short).toBe('NE @ CHI');
       expect(ok.headers['Cache-Control']).toContain('s-maxage=20');
       let calls = 0;
       globalThis.fetch = async () => { calls++; return { ok: calls !== 2, json: async () => SB }; }; // one day fails; the rest still count
-      const week = res(); await espnHandler({ query: { kind: 'scoreboard', sport: 'nfl', dates: '20261020-20261026' } }, week);
+      const week = res(); await espnHandler({ url: `/api/espn?${new URLSearchParams({ kind: 'scoreboard', sport: 'nfl', dates: '20261020-20261026' })}` }, week);
       expect(calls).toBe(7);
       expect(week.code).toBe(200);
       expect(week.body.games).toHaveLength(1); // the same game from every day, once
       globalThis.fetch = async () => ({ ok: false, status: 503 });
-      const down = res(); await espnHandler({ query: { kind: 'scoreboard', sport: 'nfl', dates: '20261020' } }, down);
+      const down = res(); await espnHandler({ url: `/api/espn?${new URLSearchParams({ kind: 'scoreboard', sport: 'nfl', dates: '20261020' })}` }, down);
       expect(down.code).toBe(502);
     } finally { globalThis.fetch = realFetch; }
   });

@@ -212,3 +212,10 @@ Two sweat-mode bugs fixed alongside: yards props were "locked in" the moment the
 
 **2026-10-24 · Feedback for the commish**
 Lotti's idea: a feedback button whose notes admins see in Settings, each admin with their own "new" and a week before it clears. Changed one thing: instead of vanishing a week after you've seen it (which loses anything nobody acted on), it folds into a collapsed Older section, and any admin can mark it Done for everyone, which moves it to Older right away. Notes carry the sender's name (a friend group; no anonymous option). The database enforces it: members send as themselves, only admins and the sender can read a note, only admins mark done or delete, and nobody can edit the text. "Seen" is per admin in `feedback_views`. Admins hear about new notes from a dot on the gear and a one-time toast when the app loads; there are no phone push notifications or emails.
+
+**2026-12-25 · Fixes from the December review**
+- *Kickoff lock:* one Saturday-night deadline didn't cover Thursday, Christmas, or Saturday games, and one-off leagues (the Turkey league) have no deadline at all. A picked leg now locks for members when its own game starts. The kickoff time is the one saved with the leg, so if a game gets moved the commish may have to make the change. Typed legs have no game, so they still need a deadline.
+- *Early spin and re-spin need a yes:* the database refuses both unless the app sends a flag after asking. A flat "no" would strand a league with no deadline when someone sits a week out. The week is locked while it spins, so two admins tapping together can't cause a silent re-spin.
+- *Replaced spins can't be deleted:* this reverses the 2026-10-21 decision, which already noted that deleting them removed the main check on re-spinning until you like the result. "Go back to an earlier week" still clears that week's spins, since that's its job.
+- *"Changed by hand" is a label, not a confirmation:* Lotti swaps the payer on purpose sometimes, so a pop-up would only get in the way.
+- *Automatic checks:* GitHub now runs the unit tests, database checks, and build on every pull request and push to `main`.

@@ -95,12 +95,12 @@ describe('DraftKings prop lines (SportsGameOdds)', () => {
     const query = { home: 'CHI', away: 'NE', start };
     try {
       delete process.env.SPORTSGAMEODDS_KEY;
-      expect((await propsHandler({ query }, res())).code).toBe(503);
+      expect((await propsHandler({ url: `/api/props?${new URLSearchParams(query)}` }, res())).code).toBe(503);
       process.env.SPORTSGAMEODDS_KEY = ' test-key\n'; // pasted with a space and a line break: trimmed
-      expect((await propsHandler({ query: { ...query, home: 'NOPE' } }, res())).code).toBe(400);
+      expect((await propsHandler({ url: `/api/props?${new URLSearchParams({ ...query, home: 'NOPE' })}` }, res())).code).toBe(400);
       const calls = [];
       globalThis.fetch = async (url, opts) => { calls.push([url, opts.headers['x-api-key']]); return { ok: true, json: async () => ({ data: calls.length === 1 ? [] : [event] }) }; };
-      const r = await propsHandler({ query }, res());
+      const r = await propsHandler({ url: `/api/props?${new URLSearchParams(query)}` }, res());
       expect(r.code).toBe(200);
       expect(r.body.via).toBe('window'); // the team id guess found nothing, the window did
       expect(r.body.lines['dj moore'].recYds.l).toBe(62.5);
@@ -108,7 +108,7 @@ describe('DraftKings prop lines (SportsGameOdds)', () => {
       expect(calls.every(([, k]) => k === 'test-key')).toBe(true);
       expect(r.headers['Cache-Control']).toMatch(/s-maxage=1800/);
       globalThis.fetch = async () => ({ ok: false, status: 401 });
-      const bad = await propsHandler({ query }, res());
+      const bad = await propsHandler({ url: `/api/props?${new URLSearchParams(query)}` }, res());
       expect(bad.code).toBe(502);
       expect(bad.body.error).toMatch(/didn’t accept the key \(401\)/);
       expect(bad.body.error).not.toMatch(/test-key/);

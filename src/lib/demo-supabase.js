@@ -213,6 +213,7 @@ function query(table) {
   const b = {
     select(cols) { if (op === 'select') embedLeague = /leagues\(/.test(cols || ''); else returnRows = true; return b; },
     eq(col, val) { filters.push((r) => r[col] === val); return b; },
+    is(col, val) { filters.push((r) => (r[col] ?? null) === val); return b; },
     order(col, opts = {}) { orders.push([col, opts.ascending !== false]); return b; },
     maybeSingle() { single = 'maybe'; return b; },
     single() { single = 'one'; return b; },
@@ -244,14 +245,15 @@ function query(table) {
       return { data: returnRows ? (single ? rows[0] : rows) : null, error: null };
     }
     if (op === 'update') {
-      db[table].filter(match).forEach((r) => {
+      const hit = db[table].filter(match);
+      hit.forEach((r) => {
         Object.assign(r, payload);
         if (table === 'legs' && !r.result) r.margin = null; // as the database does when a grade is undone
         if (table === 'legs' && r.result !== 'L') r.miss = null;
         if (table === 'feedback') r.done_by = r.done_at ? uid : null; // as the database's feedback_guard does
         emit(table, 'UPDATE', r);
       });
-      return { data: null, error: null };
+      return { data: returnRows ? hit : null, error: null };
     }
     if (op === 'delete') {
       const gone = db[table].filter(match);
@@ -269,10 +271,13 @@ function query(table) {
 }
 
 const rpcs = {
-  spin_wheel({ p_week, p_pool }) {
+  spin_wheel({ p_week, p_pool, p_respin = false, p_early = false }) {
     const w = db.weeks.find((x) => x.id === p_week);
     const latest = Math.max(...db.weeks.map((x) => x.n));
     if (w.n === latest && db.legs.some((l) => l.week_id === w.id && !l.result)) throw new Error('Grade every leg before spinning');
+    if (!p_respin && db.spins.some((s) => s.week_id === w.id)) throw new Error(`Week ${w.n} was already spun. Use Re-spin on the Wheel tab if you mean to spin it again.`);
+    const waiting = db.players.filter((p) => p.active && !db.legs.some((l) => l.week_id === w.id && l.player_id === p.id)).map((p) => p.name);
+    if (!p_early && w.n === latest && waiting.length && (!w.lock_at || Date.parse(w.lock_at) > Date.now())) throw new Error(`Picks are still open, and these players haven't picked: ${waiting.join(', ')}`);
     const pool = [...new Set(p_pool)];
     // Knock out a random name until one is left (same as spin_wheel in schema.sql).
     let left = [...pool];
@@ -363,13 +368,6 @@ const rpcs = {
     const rest = (w.slip_paths || []).filter((p) => p !== p_path);
     Object.assign(w, rest.length ? { slip_paths: rest, slip_path: rest[0] } : { slip_paths: [], slip_path: null, placed_at: null, placed_by: null });
     emit('weeks', 'UPDATE', w); return null;
-  },
-  delete_spin({ p_spin }) {
-    const s = db.spins.find((x) => x.id === p_spin);
-    if (!s) throw new Error('That spin does not exist');
-    if (!db.spins.some((x) => x.week_id === s.week_id && x.created_at > s.created_at)) throw new Error('That’s the spin that counts. Only spins replaced by a re-spin can be deleted.');
-    db.spins = db.spins.filter((x) => x.id !== p_spin);
-    emit('spins', 'DELETE', {}); return null;
   },
   set_deadline({ p_dow, p_time, p_tz }) {
     const lg = db.leagues[0];

@@ -47,6 +47,14 @@ export function parseOdds(raw, sign = '-') {
   return { odds: mult * n };
 }
 
+/** What someone typed as the book's payout: { value } in dollars, { value: null } if blank, or { error }. */
+export function parsePayout(raw) {
+  const s = String(raw ?? '').replace(/[$,\s]/g, '');
+  if (s === '') return { value: null };
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(s)) return { error: 'Enter the payout as a dollar amount, like 254.10.' };
+  return { value: Math.round(Number(s) * 100) / 100 };
+}
+
 /**
  * Everything the slip needs for one week.
  * week: { stake, actual_payout }, legs: that week's legs ({ odds, result: 'W'|'L'|'P'|null })

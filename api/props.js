@@ -4,6 +4,7 @@
 // VITE_..., which would ship it to every browser). The free plan allows 2,500
 // games a month, so each game's lines are cached for 30 minutes.
 import { parsePropsQuery, propsUrl, findEvent, normalizeProps } from '../src/lib/props.js';
+import { queryOf } from '../src/lib/query.js';
 
 async function sgo(url, key) {
   const r = await fetch(url, { headers: { 'x-api-key': key, accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
@@ -13,7 +14,7 @@ async function sgo(url, key) {
 }
 
 export default async function handler(req, res) {
-  const q = parsePropsQuery(req.query);
+  const q = parsePropsQuery(queryOf(req));
   if (q.error) return res.status(400).json({ error: q.error });
   const key = (process.env.SPORTSGAMEODDS_KEY || '').trim(); // a pasted key often carries a space or line break
   if (!key) {

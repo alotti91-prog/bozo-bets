@@ -5,6 +5,20 @@
 
 export const RELEASES = [
   {
+    id: '2026-12-25-a',
+    date: '2026-12-25',
+    title: 'Tighter picks, a fairer wheel',
+    items: [
+      'A pick now locks when its own game kicks off, even in a league with no deadline. Admins can still fix one. Typed-in picks only lock at the deadline.',
+      'The wheel asks before spinning if picks are still open and someone hasn’t picked.',
+      'Replaced spins can’t be deleted anymore, so a re-spin always shows in the Wheel log.',
+      'If the commish puts someone else on the hook, the app says “changed by hand”.',
+      'History → Edit Week now has a box for what the book really paid, for weeks that hit.',
+      'Settings → Pick deadline: you can set a deadline for just this week without a weekly one. Handy for holiday bets.',
+      'Fixed: editing a past week no longer turns every pick into an NFL pick, and auto-grading no longer replaces a grade another admin just set.',
+    ],
+  },
+  {
     id: '2026-11-05-a',
     date: '2026-11-05',
     title: 'Your leg comes first',

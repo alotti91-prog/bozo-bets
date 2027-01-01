@@ -212,6 +212,15 @@ language sql stable security definer set search_path = public as $$
   select coalesce((select lock_at is null or now() < lock_at from public.weeks where id = wid), true);
 $$;
 
+-- When a picked leg's game starts, or null (typed legs, or a time we can't read).
+create or replace function public.leg_kickoff(b jsonb) returns timestamptz
+language plpgsql stable set search_path = public as $$
+begin
+  return (b->'game'->>'start')::timestamptz;
+exception when others then
+  return null;
+end $$;
+
 -- The league's next deadline on or after a date, never in the past.
 create or replace function public.next_lock(lid uuid, from_date date) returns timestamptz
 language plpgsql stable security definer set search_path = public as $$
@@ -298,6 +307,13 @@ begin
     if not public.week_open(new.week_id) then
       raise exception 'Picks are locked for this week. Ask the commish if you need a change.';
     end if;
+    -- A picked leg also locks when its own game starts, whatever the deadline.
+    if tg_op = 'UPDATE' and public.leg_kickoff(old.bet) <= now() then
+      raise exception 'Your game already started, so this pick is locked. Ask the commish if you need a change.';
+    end if;
+    if public.leg_kickoff(new.bet) <= now() then
+      raise exception 'That game already started. Pick one that hasn''t.';
+    end if;
   end if;
   return new;
 end $$;
@@ -364,7 +380,7 @@ drop policy if exists "leg delete" on public.legs;
 create policy "leg delete" on public.legs for delete to authenticated using (
   public.is_admin(league_id)
   or (player_id = public.my_player(league_id) and result is null and week_id = public.latest_week_id(league_id)
-      and public.week_open(week_id))
+      and public.week_open(week_id) and coalesce(public.leg_kickoff(bet) > now(), true))
 );
 
 -- Spins: members read. Only spin_wheel() writes them.
@@ -633,8 +649,11 @@ end $$;
 -- names left, until one remains. That last name is the bozo. Every name still
 -- has the same 1-in-N chance; elimination only adds suspense. It logs the spin
 -- (with the knock-out order, so every phone plays the same sequence) and sets
--- next week's payer. Spinning the previous week again counts as a logged re-spin.
-create or replace function public.spin_wheel(p_week uuid, p_pool uuid[])
+-- next week's payer. Two things need an explicit yes from the commish:
+--   p_respin  the week already has a spin (so a second tap can't quietly re-spin)
+--   p_early   picks are still open and someone active hasn't picked
+drop function if exists public.spin_wheel(uuid, uuid[]);
+create or replace function public.spin_wheel(p_week uuid, p_pool uuid[], p_respin boolean default false, p_early boolean default false)
 returns public.spins language plpgsql security definer set search_path = public as $$
 declare
   w public.weeks;
@@ -649,8 +668,10 @@ declare
   s public.spins;
   next_id uuid;
   prev_n int;
+  waiting text;
 begin
-  select * into w from public.weeks where id = p_week;
+  -- "for update": if two admins tap Spin together, the second waits, then sees the first spin.
+  select * into w from public.weeks where id = p_week for update;
   if w.id is null then raise exception 'That week does not exist'; end if;
   if not public.is_admin(w.league_id) then raise exception 'Only the commish can spin the wheel'; end if;
 
@@ -668,6 +689,18 @@ begin
   end if;
   if exists (select 1 from public.legs where week_id = w.id and result is null) then
     raise exception 'Grade every leg before spinning';
+  end if;
+  if not coalesce(p_respin, false) and exists (select 1 from public.spins where week_id = w.id) then
+    raise exception 'Week % was already spun. Use Re-spin on the Wheel tab if you mean to spin it again.', w.n;
+  end if;
+  if not coalesce(p_early, false) and w.n = latest and public.week_open(w.id) then
+    select string_agg(p.name, ', ' order by p.sort, p.created_at) into waiting
+    from public.players p
+    where p.league_id = w.league_id and p.active
+      and not exists (select 1 from public.legs l where l.week_id = w.id and l.player_id = p.id);
+    if waiting is not null then
+      raise exception 'Picks are still open, and these players haven''t picked: %', waiting;
+    end if;
   end if;
 
   -- Keep the order the app sent (it draws the wheel in that order), drop
@@ -1004,21 +1037,9 @@ begin
   end if;
 end $$;
 
--- Commish tool: delete a spin that a re-spin replaced. The latest spin for a
--- week is the one that decided who pays, so it can't be deleted.
-create or replace function public.delete_spin(p_spin uuid)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  s public.spins;
-begin
-  select * into s from public.spins where id = p_spin;
-  if s.id is null then raise exception 'That spin does not exist'; end if;
-  if not public.is_admin(s.league_id) then raise exception 'Only the commish can delete spins'; end if;
-  if not exists (select 1 from public.spins where week_id = s.week_id and created_at > s.created_at) then
-    raise exception 'That''s the spin that counts. Only spins replaced by a re-spin can be deleted.';
-  end if;
-  delete from public.spins where id = s.id;
-end $$;
+-- Spins can't be deleted one at a time anymore: a replaced spin stays in the
+-- Wheel log, so everyone can see a week was re-spun.
+drop function if exists public.delete_spin(uuid);
 
 -- Commish tool: change one week's deadline (null = no deadline that week).
 create or replace function public.set_week_lock(p_week uuid, p_lock_at timestamptz)
@@ -1042,7 +1063,7 @@ revoke execute on function
   public.set_member_role(uuid, uuid, text),
   public.remove_member(uuid, uuid),
   public.regenerate_invite(uuid),
-  public.spin_wheel(uuid, uuid[]),
+  public.spin_wheel(uuid, uuid[], boolean, boolean),
   public.start_next_week(uuid),
   public.new_season(uuid, int),
   public.set_week_number(uuid, int),
@@ -1052,7 +1073,6 @@ revoke execute on function
   public.mark_placed(uuid, boolean, text),
   public.set_deadline(uuid, int, time, text),
   public.set_week_lock(uuid, timestamptz),
-  public.delete_spin(uuid),
   public.add_slips(uuid, text[]),
   public.remove_slip(uuid, text),
   public.can_mark_placed(public.weeks),
@@ -1067,7 +1087,7 @@ grant execute on function
   public.set_member_role(uuid, uuid, text),
   public.remove_member(uuid, uuid),
   public.regenerate_invite(uuid),
-  public.spin_wheel(uuid, uuid[]),
+  public.spin_wheel(uuid, uuid[], boolean, boolean),
   public.start_next_week(uuid),
   public.new_season(uuid, int),
   public.set_week_number(uuid, int),
@@ -1077,7 +1097,6 @@ grant execute on function
   public.mark_placed(uuid, boolean, text),
   public.set_deadline(uuid, int, time, text),
   public.set_week_lock(uuid, timestamptz),
-  public.delete_spin(uuid),
   public.add_slips(uuid, text[]),
   public.remove_slip(uuid, text),
   public.can_mark_placed(public.weeks)

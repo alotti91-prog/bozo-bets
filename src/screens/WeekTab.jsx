@@ -8,6 +8,7 @@ import { Sheet, IconShare, IconPhoto, IconPlus, IconClock, IconLock, IconBoard }
 import { slipPaths } from '../lib/slip.js';
 import { liveStatus, aliveCount, gameKey, gradeMargin } from '../lib/bets.js';
 import { WHY } from '../lib/autograde.js';
+import { wheelPickReplaced } from '../lib/wheel.js';
 import useAutoGrade from './week/useAutoGrade.js';
 import { useLiveGames } from '../lib/useLiveGames.js';
 import { getDepth } from '../lib/scores.js';
@@ -128,7 +129,8 @@ export default function WeekTab({ data, me, here = [], isAdmin, reload, pname, u
       {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
   ) : week.payer_id ? pname(week.payer_id) : <span className="muted">Not set</span>;
-  const cells = [['On the hook', hook]];
+  const swapped = wheelPickReplaced(data, week);
+  const cells = [['On the hook', swapped ? <>{hook}<span className="glance-note">Changed by hand</span></> : hook]];
   if (!legs.length) cells.push(['Legs', '0'], ['Stake', dollars(info.stake)]);
   else if (info.status === 'hit') cells.push(['Paid', <span className="pos" key="p">{dollars(info.payout)}</span>], ['Each', dollars(info.payout / ways)]);
   else if (info.status === 'busted') cells.push(['Sunk by', <span className="neg" key="s">{listNames(sunk)}</span>], ['Missed out', dollars(info.projected)]);

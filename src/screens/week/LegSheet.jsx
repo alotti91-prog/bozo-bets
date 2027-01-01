@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { fmtOdds } from '../../lib/odds.js';
-import { gradeHidden, suggestedGrade } from '../../lib/bets.js';
+import { gradeHidden, suggestedGrade, kickedOff } from '../../lib/bets.js';
 import { autoCheck, WHY } from '../../lib/autograde.js';
 import { Sheet, IconChevR } from '../../components/common.jsx';
 import Reactions from '../../components/Reactions.jsx';
@@ -21,7 +21,8 @@ export default function LegSheet({ leg, st, data, me, isAdmin, locked, pname, us
   const [confirmRm, setConfirmRm] = useState(false);
   const who = pname(leg.player_id);
   const mine = !!me && leg.player_id === me;
-  const canEdit = isAdmin || (mine && !leg.result && !locked);
+  const started = kickedOff(leg.bet);
+  const canEdit = isAdmin || (mine && !leg.result && !locked && !started);
   const hideGrade = gradeHidden(leg, st) && !gradeNow;
   const suggest = isAdmin && !leg.result ? suggestedGrade(st) : null;
   const look = isAdmin ? autoCheck(leg, st)?.why : null; // final, but auto-grading left it for a person
@@ -69,6 +70,9 @@ export default function LegSheet({ leg, st, data, me, isAdmin, locked, pname, us
         </div>
       )}
 
+      {!canEdit && mine && !leg.result && !locked && started && (
+        <p className="note">Your game started, so this pick is locked. Ask the commish if you need a change.</p>
+      )}
       {canEdit && (
         <div className="rows">
           <button type="button" className="row" onClick={onEdit}><span className="row-label">Edit leg</span><IconChevR /></button>

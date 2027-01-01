@@ -1,14 +1,12 @@
-import { useState } from 'react';
 import { isElimination } from '../../lib/wheel.js';
-import { IconPlay, IconTrash } from '../../components/common.jsx';
+import { IconPlay } from '../../components/common.jsx';
 
 /**
  * Every spin, newest first. The latest spin for a week counts; earlier ones were
- * replaced by a re-spin and are crossed out (admins can delete those).
+ * replaced by a re-spin and stay, crossed out, so a re-spin always shows.
  * Spins flagged hidden (not watched yet) show ??? instead of the bozo.
  */
-export default function WheelLog({ spins, allSpins, isAdmin, pname, weekN, replaced, busy, onReplay, onDelete }) {
-  const [confirmDel, setConfirmDel] = useState(null); // spin id awaiting delete confirmation
+export default function WheelLog({ spins, allSpins, pname, weekN, replaced, busy, onReplay }) {
   if (!spins.length) return null;
   return (
     <section className="group">
@@ -26,19 +24,9 @@ export default function WheelLog({ spins, allSpins, isAdmin, pname, weekN, repla
                 <small>{s.hidden ? 'Tap ▶ to find out' : old ? 'Replaced' : `${isElimination(s) ? 'Last of' : 'Out of'} ${s.pool.length}${idx > 0 ? ' · re-spin' : ''}`}</small>
               </span>
               <span className="log-acts">
-                {isAdmin && old && (
-                  <button type="button" className="round-btn" onClick={() => setConfirmDel(confirmDel === s.id ? null : s.id)}
-                    aria-label={`Delete the replaced Week ${n ?? ''} spin`} title="Delete"><IconTrash /></button>
-                )}
                 <button type="button" className="round-btn play" disabled={busy} onClick={() => onReplay(s)}
                   aria-label={`Watch the Week ${n ?? ''} spin again`} title="Watch again"><IconPlay /></button>
               </span>
-              {confirmDel === s.id && (
-                <span className="log-confirm">Delete this replaced spin? It won{'’'}t change who{'’'}s on the hook.
-                  <button type="button" className="text-btn danger" onClick={() => { setConfirmDel(null); onDelete(s); }}>Delete</button>
-                  <button type="button" className="text-btn" onClick={() => setConfirmDel(null)}>Keep</button>
-                </span>
-              )}
             </li>
           );
         })}

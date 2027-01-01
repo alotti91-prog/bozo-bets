@@ -116,9 +116,9 @@ Admins also see a banner in the app when live scores stop loading. Side effect: 
 |---|---|---|---|
 | See everything | ✓ | ✓ | ✓ |
 | React to and comment on any pick, delete **their own** comments | ✓ | ✓ | ✓ |
-| Add, edit, or remove **their own** leg (current week, before it's graded and before the pick deadline) | ✓ | ✓ | ✓ |
+| Add, edit, or remove **their own** leg (current week, before it's graded, before the pick deadline, and before that game kicks off) | ✓ | ✓ | ✓ |
 | Add or edit anyone's leg (even after the deadline), grade legs, set the payer, enter the actual payout | | ✓ | ✓ |
-| Spin and re-spin the wheel, delete replaced spins, add or bench players, open the next week, go back to an earlier week, set the pick deadline, delete anyone's comment | | ✓ | ✓ |
+| Spin and re-spin the wheel (every spin stays in the log), add or bench players, open the next week, go back to an earlier week, set the pick deadline, delete anyone's comment | | ✓ | ✓ |
 | See the app as a member (Settings → Member view; only hides buttons) | | ✓ | ✓ |
 | Make someone an admin, remove a login, new invite code, new season | | | ✓ |
 
@@ -155,6 +155,8 @@ npm test          # odds, payout, standings, wheel, and recap math
 npm run test:sql  # runs the database setup in a throwaway Postgres and checks the permission rules
 npm run build     # makes sure the site builds
 ```
+
+**Automatic checks:** GitHub runs the same three on every pull request and every push to `main` (`.github/workflows/checks.yml`). They only block a merge once they're required in the repo's ruleset (Settings → Rules).
 
 **Deploys:** every push to `main` goes live on Vercel automatically. Pull requests get their own preview link, so you can try a change on your phone before merging it.
 
