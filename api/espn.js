@@ -3,9 +3,10 @@
 // Vercel's CDN cache it, so ESPN sees a few requests a minute no matter how
 // many phones are watching. Only the requests espnUrls() allows get through.
 import { espnUrls, mergeEvents, normalizeScoreboard, normalizeSummary, normalizeRoster } from '../src/lib/espn.js';
+import { queryOf } from '../src/lib/query.js';
 
 export default async function handler(req, res) {
-  const q = req.query || {};
+  const q = queryOf(req);
   const urls = espnUrls(q);
   if (!urls.length) return res.status(400).json({ error: 'That request isn’t supported.' });
   const got = await Promise.all(urls.map((u) => fetch(u, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) })
